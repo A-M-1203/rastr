@@ -1,0 +1,2 @@
+# rastr
+Simple graphics library
