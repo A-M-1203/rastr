@@ -5,8 +5,11 @@
 #include <Windows.h>
 #include <stdio.h>
 #include <stdarg.h>
+#include <math.h>
 
-void win32_debug_print(const char* fmt, ...)
+#define DRAW_LINE(backbuffer, x0, y0, x1, y1, color) Win32_LineBresenhamsAlgorithm(backbuffer, x0, y0, x1, y1, color)
+
+void Win32_DebugPrint(const char* fmt, ...)
 {
     char buf[512];
     va_list args;
@@ -16,107 +19,108 @@ void win32_debug_print(const char* fmt, ...)
     OutputDebugStringA(buf);
 }
 
-LRESULT CALLBACK win32_main_window_procedure(HWND window_handle, UINT message_code, WPARAM w_param, LPARAM l_param);
+LRESULT CALLBACK Win32_MainWindowProcedure(HWND windowHandle, UINT messageCode, WPARAM wParam, LPARAM lParam);
 
-typedef LRESULT(*win32_window_procedure)(HWND, UINT, WPARAM, LPARAM);
+typedef LRESULT(*Win32_WindowProcedure)(HWND, UINT, WPARAM, LPARAM);
 
 typedef struct
 {
     UINT32 *memory;
-    int screen_width;
-    int screen_height;
-    BITMAPINFO bitmap_info;
+    int screenWidth;
+    int screenHeight;
+    BITMAPINFO bitmapInfo;
 } Win32_Backbuffer;
 
-static ATOM win32_register_window_class(HINSTANCE program_instance, const wchar_t *window_class_name, win32_window_procedure window_procedure)
+static ATOM Win32_RegisterWindowClass(HINSTANCE programInstance, const wchar_t *windowClassName, UINT windowClassStyle, Win32_WindowProcedure windowProcedure)
 {
-    WNDCLASS window_class = {0};
-    window_class.lpfnWndProc = window_procedure;
-    window_class.hInstance = program_instance;
-    window_class.hCursor = LoadCursor(NULL, IDC_ARROW);
-    window_class.lpszClassName = window_class_name;
+    WNDCLASS windowClass = {0};
+    windowClass.style = windowClassStyle;
+    windowClass.lpfnWndProc = windowProcedure;
+    windowClass.hInstance = programInstance;
+    windowClass.hCursor = LoadCursor(NULL, IDC_ARROW);
+    windowClass.lpszClassName = windowClassName;
 
     SetProcessDPIAware();
-    return RegisterClass(&window_class);
+    return RegisterClass(&windowClass);
 }
 
-static void win32_show_last_error(const wchar_t *title, const wchar_t *message)
+static void Win32_ShowLastError(const wchar_t *title, const wchar_t *message)
 {
-    DWORD error_code = GetLastError();   // pozovi ODMAH, pre bilo čega drugog
+    DWORD errorCode = GetLastError();
 
-    wchar_t *system_message = NULL;
+    wchar_t *systemMessage = NULL;
     FormatMessageW(
         FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
-        NULL, error_code, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
-        (LPWSTR)&system_message, 0, NULL);
+        NULL, errorCode, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
+        (LPWSTR)&systemMessage, 0, NULL);
 
     wchar_t buffer[1024];
     swprintf(buffer, 1024, L"%ls\n\nError code: %lu\n%ls",
-             message, error_code,
-             system_message ? system_message : L"(no description available)");
+             message, errorCode,
+             systemMessage ? systemMessage : L"(no description available)");
 
     MessageBoxW(0, buffer, title, MB_OK | MB_ICONERROR);
 
-    if (system_message) LocalFree(system_message);
+    if (systemMessage) LocalFree(systemMessage);
 }
 
-static int win32_allocate_backbuffer_memory(Win32_Backbuffer *backbuffer, int zero_initialize)
+static int Win32_AllocateBackbufferMemory(Win32_Backbuffer *backbuffer, int zeroInitialize)
 {
-    backbuffer->screen_width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-    backbuffer->screen_height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-    size_t backbuffer_memory_size = (size_t)backbuffer->screen_width * backbuffer->screen_height * sizeof(UINT32);
-    backbuffer->memory = (UINT32*)VirtualAlloc(0, backbuffer_memory_size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    backbuffer->screenWidth = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    backbuffer->screenHeight = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    size_t backbufferMemorySize = (size_t)backbuffer->screenWidth * backbuffer->screenHeight * sizeof(UINT32);
+    backbuffer->memory = (UINT32*)VirtualAlloc(0, backbufferMemorySize, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
 
     if (!backbuffer->memory)
     {
         return 0;
     }
 
-    if (zero_initialize)
+    if (zeroInitialize)
     {
-        memset(backbuffer->memory, 0, backbuffer_memory_size);
+        memset(backbuffer->memory, 0, backbufferMemorySize);
     }
 
     return 1;
 }
 
-static void win32_set_bitmap_info(Win32_Backbuffer *backbuffer, int client_width, int client_height)
+static void Win32_SetBitmapInfo(Win32_Backbuffer *backbuffer, int clientWidth, int clientHeight)
 {
-    backbuffer->bitmap_info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    backbuffer->bitmap_info.bmiHeader.biWidth = client_width;
-    backbuffer->bitmap_info.bmiHeader.biHeight = -client_height; // top-down bitmap
-    backbuffer->bitmap_info.bmiHeader.biPlanes = 1;
-    backbuffer->bitmap_info.bmiHeader.biBitCount = 32;
-    backbuffer->bitmap_info.bmiHeader.biCompression = BI_RGB;
+    backbuffer->bitmapInfo.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    backbuffer->bitmapInfo.bmiHeader.biWidth = clientWidth;
+    backbuffer->bitmapInfo.bmiHeader.biHeight = -clientHeight; // top-down bitmap
+    backbuffer->bitmapInfo.bmiHeader.biPlanes = 1;
+    backbuffer->bitmapInfo.bmiHeader.biBitCount = 32;
+    backbuffer->bitmapInfo.bmiHeader.biCompression = BI_RGB;
 }
 
-static HWND win32_create_window(const wchar_t *class_name, const wchar_t *title, DWORD style, int x, int y, 
-    int client_width, int client_height, HINSTANCE program_instance, Win32_Backbuffer *backbuffer)
+static HWND Win32_CreateWindow(const wchar_t *className, const wchar_t *title, DWORD style, int x, int y, 
+    int clientWidth, int clientHeight, HINSTANCE programInstance, Win32_Backbuffer *backbuffer)
 {
-    RECT client_area = {0, 0, client_width, client_height};
-    AdjustWindowRect(&client_area, style, FALSE);   // FALSE = nema menija
+    RECT clientArea = {0, 0, clientWidth, clientHeight};
+    AdjustWindowRect(&clientArea, style, FALSE);   // FALSE = nema menija
 
-    int window_width  = client_area.right - client_area.left;
-    int window_height = client_area.bottom - client_area.top;
+    int windowWidth  = clientArea.right - clientArea.left;
+    int windowHeight = clientArea.bottom - clientArea.top;
 
     return CreateWindowEx(
-        0, class_name, title, style,
-        CW_USEDEFAULT, CW_USEDEFAULT, window_width, window_height,
-        0, 0, program_instance, backbuffer
+        0, className, title, style,
+        x, y, windowWidth, windowHeight,
+        0, 0, programInstance, backbuffer
     );
 }
 
-static void win32_run_message_loop(void)
+static void Win32_RunMessageLoop(void)
 {
     MSG message = {0};
-    int is_running = 1;
-    while (is_running)
+    int isRunning = 1;
+    while (isRunning)
     {
         while (PeekMessage(&message, 0, 0, 0, PM_REMOVE))
         {
             if (message.message == WM_QUIT)
             {
-                is_running = 0;
+                isRunning = 0;
                 break;
             }
             TranslateMessage(&message);
@@ -128,136 +132,314 @@ static void win32_run_message_loop(void)
     }
 }
 
-static int win32_resize_backbuffer(Win32_Backbuffer *backbuffer, int new_width, int new_height)
+static int Win32_ResizeBackbuffer(Win32_Backbuffer *backbuffer, int newWidth, int newHeight)
 {
     if (!backbuffer->memory) return 0; // ako prozor dobije WM_SIZE poruku pre alokacije memorije backbuffer-a
-    if (new_width <= 0 || new_height <= 0) return 0; // ako je prozor minimizovan
+    if (newWidth <= 0 || newHeight <= 0) return 0; // ako je prozor minimizovan
 
-    if (new_width > backbuffer->screen_width) new_width = backbuffer->screen_width;
-    if (new_height > backbuffer->screen_height) new_height = backbuffer->screen_height;
+    if (newWidth > backbuffer->screenWidth) newWidth = backbuffer->screenWidth;
+    if (newHeight > backbuffer->screenHeight) newHeight = backbuffer->screenHeight;
 
-    backbuffer->bitmap_info.bmiHeader.biWidth = new_width;
-    backbuffer->bitmap_info.bmiHeader.biHeight = -new_height; // top-down bitmap
+    backbuffer->bitmapInfo.bmiHeader.biWidth = newWidth;
+    backbuffer->bitmapInfo.bmiHeader.biHeight = -newHeight; // top-down bitmap
     return 1;
 }
 
-static void win32_clear_backbuffer(Win32_Backbuffer *backbuffer, COLORREF color)
+static void Win32_ClearBackbuffer(Win32_Backbuffer *backbuffer, UINT32 color)
 {
-    size_t backbuffer_memory_size = (size_t)backbuffer->screen_width * backbuffer->screen_height * sizeof(UINT32);
-    memset(backbuffer->memory, color, backbuffer_memory_size);
+    int clientWidth = backbuffer->bitmapInfo.bmiHeader.biWidth;
+    int clientHeight = -backbuffer->bitmapInfo.bmiHeader.biHeight;
+    for (int i = 0; i < clientWidth * clientHeight; i++)
+        backbuffer->memory[i] = color;
+}
+
+static int Win32_LineSlopeAlgorithm(Win32_Backbuffer *backbuffer, int x0, int y0, int x1, int y1, UINT32 color)
+{
+    if (backbuffer == NULL) return 0;
+    UINT32 *pixels = backbuffer->memory;
+    if (pixels == NULL) return 0;
+    
+    int clientWidth = backbuffer->bitmapInfo.bmiHeader.biWidth;
+    int clientHeight = -backbuffer->bitmapInfo.bmiHeader.biHeight;
+
+    if (x0 < 0) x0 = 0;
+    else if (x0 > clientWidth - 1) x0 = clientWidth - 1;
+
+    if (x1 < 0) x1 = 0;
+    else if (x1 > clientWidth - 1) x1 = clientWidth - 1;
+
+    if (y0 < 0) y0 = 0;
+    else if (y0 > clientHeight - 1) y0 = clientHeight - 1;
+    
+    if (y1 < 0) y1 = 0;
+    else if (y1 > clientHeight - 1) y1 = clientHeight - 1;
+
+    // pomeraj po x i y osi
+    float dx = x1 - x0;
+    float dy = y1 - y0;
+    // ako nema pomeranja ni po x ni po y osi
+    // kada je x0 == x1 i y0 == y1
+    if (dx == 0 && dy == 0) return 0;
+
+    // ako je veci pomeraj po x-osi (ili je jednak pomeraju po y-osi pa je sve jedno)
+    // onda iteriramo po njoj da bi bolje iscrtali liniju
+    if (fabsf(dx) >= fabsf(dy))
+    {
+        // iteracija po x-osi
+        // y(x)
+        // y = kx + n
+        // k = dy/dx
+        // n = y - kx
+        if (x0 > x1)
+        {
+            int temp = x0;
+            x0 = x1;
+            x1 = temp;
+
+            temp = y0;
+            y0 = y1;
+            y1 = temp;
+        }
+
+        float k = dy / dx;
+        float n = y0 - k * x0;
+        for (int x = x0; x <= x1; x++)
+        {
+            float y = k * x + n;
+            pixels[x + (int)(y + 0.5f) * clientWidth] = color;
+        }
+    }
+    // ako je veci pomeraj po y-osi onda iteriramo po njoj
+    // da bi bolje iscrtali liniju
+    else
+    {
+        // iteracija po y-osi
+        // x(y)
+        // x = ky + n
+        // k = dx/dy
+        // n = x - ky
+        if (y0 > y1)
+        {
+            int temp = x0;
+            x0 = x1;
+            x1 = temp;
+
+            temp = y0;
+            y0 = y1;
+            y1 = temp;
+        }
+        float k = dx / dy;
+        float n = x0 - k * y0;
+        for (int y = y0; y <= y1; y++)
+        {
+            float x = k * y + n;
+            pixels[(int)(x + 0.5f) + y * clientWidth] = color;
+        }
+    }
+
+    return 1;
 }
 
 // Eksplicitni oblik jednacine prave: y = k*x + n ili y = m*x + b,
 // k ili m = tg(alfa) - koeficijent pravca (nagib prave), sto je k vece to je veci nagib prave
 // n ili b - odsecak prave na y-osi (u kojoj tacki prava preseca y-osu)
-static int win32_render_line_dda(Win32_Backbuffer *backbuffer, int x0, int y0, int x1, int y1, COLORREF color)
+static int Win32_LineIncrementalAlgorithm(Win32_Backbuffer *backbuffer, int x0, int y0, int x1, int y1, UINT32 color)
 {
     if (backbuffer == NULL) return 0;
     UINT32 *pixels = backbuffer->memory;
     if (pixels == NULL) return 0;
 
-    int client_width = backbuffer->bitmap_info.bmiHeader.biWidth;
-    int client_height = -backbuffer->bitmap_info.bmiHeader.biHeight;
-    memset(pixels, 0, (size_t)client_width * client_height * sizeof(UINT32));
+    int clientWidth = backbuffer->bitmapInfo.bmiHeader.biWidth;
+    int clientHeight = -backbuffer->bitmapInfo.bmiHeader.biHeight;
 
     if (x0 < 0) x0 = 0;
-    else if (x0 > client_width) x0 = client_width;
+    else if (x0 > clientWidth - 1) x0 = clientWidth - 1;
 
     if (x1 < 0) x1 = 0;
-    else if (x1 > client_width) x1 = client_width;
-
-    if (x0 > x1)
-    {
-        int temp_x = x0;
-        x0 = x1;
-        x1 = temp_x;
-    }
+    else if (x1 > clientWidth - 1) x1 = clientWidth - 1;
 
     if (y0 < 0) y0 = 0;
-    else if (y0 > client_height) y0 = client_height;
+    else if (y0 > clientHeight - 1) y0 = clientHeight - 1;
     
     if (y1 < 0) y1 = 0;
-    else if (y1 > client_height) y1 = client_height;
+    else if (y1 > clientHeight - 1) y1 = clientHeight - 1;
 
-    if (y0 > y1)
+    // koliku razdaljinu prelazimo po x i po y osi
+    float dx = x1 - x0;
+    float dy = y1 - y0;
+
+    // fabsf se radi ovde a ne iznad kada se racuna dx i dy da bi
+    // mogli da koristimo dy i dx onako kako su izracunati u izrazu za k
+    // tj. da ne bi ponovo racunali (y1 - y0) i (x1 - x0)
+    if (fabsf(dx) >= fabsf(dy))
     {
-        int temp_y = y0;
-        y0 = y1;
-        y1 = temp_y;
+        if (x0 > x1)
+        {
+            int temp = x0;
+            x0 = x1;
+            x1 = temp;
+
+            temp = y0;
+            y0 = y1;
+            y1 = temp;
+        }
+
+        float k = dy / dx;
+        float y = y0;
+        for (int x = x0; x <= x1; x++)
+        {
+            pixels[x + (int)(y + 0.5f) * clientWidth] = color;
+            y += k;
+        }
     }
-
-    int dx = x1 - x0;
-    int dy = y1 - y0;
-    // odredjuje da li iteriramo po x ili y osi
-    // ako je dx > dy onda to znaci da je prava vise nagnuta ka x-osi
-    // pa tada iteriramo po x-osi da bi bolje iscrtali liniju
-    // ako je dy > dx onda to znaci da je prava vise nagnuta ka y-osi
-    // pa tada iteriramo po y-osi da bi bolje iscrtali liniju
-    int steps = dx > dy ? dx : dy;
-
-    // kada su i dx i dy = 0, crta se samo jedan piksel
-    if (steps == 0)
+    else
     {
-        pixels[x0 + y0 * client_width] = color;
-        return 1;
-    }
+        if (y0 > y1)
+        {
+            int temp = x0;
+            x0 = x1;
+            x1 = temp;
 
-    float x_increment = (float)dx / steps;
-    float y_increment = (float)dy / steps;
-    float x = (float)x0, y = (float)y0;
+            temp = y0;
+            y0 = y1;
+            y1 = temp;
+        }
 
-    for (int i = 0; i <= steps; i++)
-    {
-        // zaokruzivanje x i y na najblizi ceo broj
-        int px = (int)(x + 0.5f);
-        int py = (int)(y + 0.5f);
-        pixels[px + py * client_width] = color;   // 0x00RRGGBB
-        x += x_increment;
-        y += y_increment;
+        float k = dx / dy;
+        float x = x0;
+        for (int y = y0; y <= y1; y++)
+        {
+            pixels[(int)(x + 0.5f) + y * clientWidth] = color;
+            x += k;
+        }
     }
 
     return 1;
 }
 
-static void win32_blit_to_screen(HDC device_context, int destination_x, int destination_y, int destination_width, int destination_height, 
-    int source_x, int source_y, int source_width, int source_height, Win32_Backbuffer *backbuffer)
+static int Win32_LineBresenhamsAlgorithm(Win32_Backbuffer *backbuffer, int x0, int y0, int x1, int y1, UINT32 color)
 {
-    StretchDIBits(device_context,
-                destination_x, destination_y, destination_width, destination_height,
-                source_x, source_y, source_width, source_height,
-                backbuffer->memory, &backbuffer->bitmap_info,
+    if (backbuffer == NULL) return 0;
+    UINT32 *pixels = backbuffer->memory;
+    if (pixels == NULL) return 0;
+
+    int clientWidth = backbuffer->bitmapInfo.bmiHeader.biWidth;
+    int clientHeight = -backbuffer->bitmapInfo.bmiHeader.biHeight;
+
+    if (x0 < 0) x0 = 0;
+    else if (x0 > clientWidth - 1) x0 = clientWidth - 1;
+
+    if (x1 < 0) x1 = 0;
+    else if (x1 > clientWidth - 1) x1 = clientWidth - 1;
+
+    if (y0 < 0) y0 = 0;
+    else if (y0 > clientHeight - 1) y0 = clientHeight - 1;
+    
+    if (y1 < 0) y1 = 0;
+    else if (y1 > clientHeight - 1) y1 = clientHeight - 1;
+
+    int dx = abs(x1 - x0);
+    int dy = abs(y1 - y0);
+    if (dx == 0 && dy == 0) return 0;
+
+    if (dx >= dy)
+    {
+        if (x0 > x1)
+        {
+            int temp = x0;
+            x0 = x1;
+            x1 = temp;
+
+            temp = y0;
+            y0 = y1;
+            y1 = temp;
+        }
+
+        int yStep = (y1 > y0) ? 1 : -1;
+        int d = 2*dy - dx;
+        int y = y0;
+        for (int x = x0; x <= x1; x++)
+        {
+            pixels[x + y * clientWidth] = color;
+            if (d < 0) d += 2 * dy;
+            else
+            {
+                y += yStep;
+                d += 2*(dy - dx);
+            }
+        }
+    }
+    else
+    {
+        if (y0 > y1)
+        {
+            int temp = x0;
+            x0 = x1;
+            x1 = temp;
+
+            temp = y0;
+            y0 = y1;
+            y1 = temp;
+        }
+
+        int xStep = (x1 > x0) ? 1 : -1;
+        int d = 2*dx - dy;
+        int x = x0;
+        for (int y = y0; y <= y1; y++)
+        {
+            pixels[x + y * clientWidth] = color;
+            if (d < 0) d += 2 * dx;
+            else
+            {
+                x += xStep;
+                d += 2*(dx - dy);
+            }
+        }
+    }
+
+    return 1;
+}
+
+static void Win32_BlitToScreen(HDC deviceContext, int destinationX, int destinationY, int destinationWidth, int destinationHeight, 
+    int sourceX, int sourceY, int sourceWidth, int sourceHeight, Win32_Backbuffer *backbuffer)
+{
+    StretchDIBits(deviceContext,
+                destinationX, destinationY, destinationWidth, destinationHeight,
+                sourceX, sourceY, sourceWidth, sourceHeight,
+                backbuffer->memory, &backbuffer->bitmapInfo,
                 DIB_RGB_COLORS, SRCCOPY);
 }
 
-int WINAPI WinMain(HINSTANCE program_instance, HINSTANCE previous_instance, PSTR command_line_arguments, int show_command)
+int WINAPI WinMain(HINSTANCE programInstance, HINSTANCE previousInstance, PSTR commandLineArguments, int showCommand)
 {
-    const wchar_t main_window_class_name[] = L"main_window_class";
-    int result = win32_register_window_class(program_instance, main_window_class_name, win32_main_window_procedure);
+    const wchar_t mainWindowClassName[] = L"MainWindowClass";
+    UINT windowClassStyle = CS_HREDRAW | CS_VREDRAW;
+    int result = Win32_RegisterWindowClass(programInstance, mainWindowClassName, windowClassStyle, Win32_MainWindowProcedure);
     if (result == 0)
     {
-        win32_show_last_error(L"Error", L"Failed to register window class");
+        Win32_ShowLastError(L"Error", L"Failed to register window class");
         return 1;
     }
 
     Win32_Backbuffer backbuffer = {0};
-    result = win32_allocate_backbuffer_memory(&backbuffer, 1);
+    result = Win32_AllocateBackbufferMemory(&backbuffer, 1);
     if (result == 0)
     {
-        win32_show_last_error(L"Error", L"Failed to allocate backbuffer memory");
+        Win32_ShowLastError(L"Error", L"Failed to allocate backbuffer memory");
         return 1;
     }
 
-    int client_width = 800;
-    int client_height = 600;
+    int clientWidth = 800;
+    int clientHeight = 600;
 
-    win32_set_bitmap_info(&backbuffer, client_width, client_height);
+    Win32_SetBitmapInfo(&backbuffer, clientWidth, clientHeight);
 
-    DWORD window_style = WS_OVERLAPPEDWINDOW | WS_VISIBLE;
-    HWND main_window = win32_create_window(main_window_class_name, L"Main window", window_style, 
-        CW_USEDEFAULT, CW_USEDEFAULT, client_width, client_height, program_instance, &backbuffer);
-    if (main_window == 0)
+    DWORD windowStyle = WS_OVERLAPPEDWINDOW | WS_VISIBLE;
+    HWND mainWindow = Win32_CreateWindow(mainWindowClassName, L"Main window", windowStyle, 
+        CW_USEDEFAULT, CW_USEDEFAULT, clientWidth, clientHeight, programInstance, &backbuffer);
+    if (mainWindow == 0)
     {
-        win32_show_last_error(L"Error", L"Failed to create a window");
+        Win32_ShowLastError(L"Error", L"Failed to create a window");
         return 1;
     }
     // for (size_t i = 0; i < backbuffer.memory_size; i += bytes_per_pixel)
@@ -268,58 +450,78 @@ int WINAPI WinMain(HINSTANCE program_instance, HINSTANCE previous_instance, PSTR
     //     backbuffer.memory[i + 3] = 0;   // A
     // }
 
-    win32_run_message_loop();
+    Win32_RunMessageLoop();
 
     return 0;
 }
 
-LRESULT CALLBACK win32_main_window_procedure(HWND window_handle, UINT message_code, WPARAM w_param, LPARAM l_param)
+LRESULT CALLBACK Win32_MainWindowProcedure(HWND windowHandle, UINT messageCode, WPARAM wParam, LPARAM lParam)
 {
     Win32_Backbuffer *backbuffer = 0;
-    if (message_code == WM_NCCREATE)
+    if (messageCode == WM_NCCREATE)
     {
-        CREATESTRUCT *create_struct = (CREATESTRUCT*)l_param;
-        backbuffer = (Win32_Backbuffer*)create_struct->lpCreateParams;
-        SetWindowLongPtr(window_handle, GWLP_USERDATA, (LONG_PTR)backbuffer);
+        CREATESTRUCT *createStruct = (CREATESTRUCT*)lParam;
+        backbuffer = (Win32_Backbuffer*)createStruct->lpCreateParams;
+        SetWindowLongPtr(windowHandle, GWLP_USERDATA, (LONG_PTR)backbuffer);
     }
     else
     {
-        backbuffer = (Win32_Backbuffer*)GetWindowLongPtr(window_handle, GWLP_USERDATA);
+        backbuffer = (Win32_Backbuffer*)GetWindowLongPtr(windowHandle, GWLP_USERDATA);
     }
 
-    switch (message_code)
+    switch (messageCode)
     {
         case WM_DESTROY:
             PostQuitMessage(0);
             return 0;
 
         case WM_SIZE:
-            int new_width = LOWORD(l_param);
-            int new_height = HIWORD(l_param);
-            int result = win32_resize_backbuffer(backbuffer, new_width, new_height);
+        {
+            int newWidth = LOWORD(lParam);
+            int newHeight = HIWORD(lParam);
+            int result = Win32_ResizeBackbuffer(backbuffer, newWidth, newHeight);
             // ako je result = 0 onda backbuffer nije resize-ovan
             if (result == 0) return 0;
-
-            win32_render_line_dda(backbuffer, 300, 300, 200, 200, RGB(255, 255, 255));
-            return 0;
+            Win32_ClearBackbuffer(backbuffer, RGB(0, 0, 0));
+        }
+        
+        return 0;
         
         case WM_PAINT:
         {
-            PAINTSTRUCT paint_struct;
-            HDC device_context = BeginPaint(window_handle, &paint_struct);
+            PAINTSTRUCT paintStruct;
+            HDC deviceContext = BeginPaint(windowHandle, &paintStruct);
 
-            int client_width = backbuffer->bitmap_info.bmiHeader.biWidth;
-            int client_height = -backbuffer->bitmap_info.bmiHeader.biHeight;
-            if (backbuffer->memory && client_width > 0)
+            int clientWidth = backbuffer->bitmapInfo.bmiHeader.biWidth;
+            int clientHeight = -backbuffer->bitmapInfo.bmiHeader.biHeight;
+            if (backbuffer->memory && clientWidth > 0)
             {
-                win32_blit_to_screen(device_context, 0, 0, client_width, client_height,
-                0, 0, client_width, client_height, backbuffer);
+                Win32_ClearBackbuffer(backbuffer, 0x00000000);
+                // levo
+                DRAW_LINE(backbuffer, 400, 300, 800, 300, 0x00FFFFFF);
+                // desno
+                DRAW_LINE(backbuffer, 400, 300, 0, 300, 0x00FFFFFF);
+                // gore
+                DRAW_LINE(backbuffer, 400, 300, 400, 0, 0x00FFFFFF);
+                // dole
+                DRAW_LINE(backbuffer, 400, 300, 400, 600, 0x00FFFFFF);
+                // gore levo
+                DRAW_LINE(backbuffer, 400, 300, 0, 0, 0x00FFFFFF);
+                // gore desno
+                DRAW_LINE(backbuffer, 400, 300, 800, 0, 0x00FFFFFF);
+                // dole levo
+                DRAW_LINE(backbuffer, 400, 300, 0, 600, 0x00FFFFFF);
+                // dole desno
+                DRAW_LINE(backbuffer, 400, 300, 800, 600, 0x00FFFFFF);
+                
+                Win32_BlitToScreen(deviceContext, 0, 0, clientWidth, clientHeight,
+                0, 0, clientWidth, clientHeight, backbuffer);
             }
             
-            EndPaint(window_handle, &paint_struct);
+            EndPaint(windowHandle, &paintStruct);
         }
         return 0;
     }
 
-    return DefWindowProc(window_handle, message_code, w_param, l_param);
+    return DefWindowProc(windowHandle, messageCode, wParam, lParam);
 }
