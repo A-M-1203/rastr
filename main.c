@@ -2,12 +2,14 @@
 #define UNICODE
 #endif
 
+#define _USE_MATH_DEFINES
 #include <Windows.h>
 #include <stdio.h>
 #include <stdarg.h>
 #include <math.h>
 
 #define DRAW_LINE(backbuffer, x0, y0, x1, y1, color) Win32_LineBresenhamsAlgorithm(backbuffer, x0, y0, x1, y1, color)
+#define DRAW_CIRCLE(backbuffer, cx, cy, r, color) Win32_CirclePolynomialAlgorithm(backbuffer, cx, cy, r, color)
 
 void Win32_DebugPrint(const char* fmt, ...)
 {
@@ -400,6 +402,121 @@ static int Win32_LineBresenhamsAlgorithm(Win32_Backbuffer *backbuffer, int x0, i
     return 1;
 }
 
+static int Win32_CircleTrigonometryAlgorithm(Win32_Backbuffer *backbuffer, int cx, int cy, int r, UINT32 color)
+{
+    if (r <= 0) return 0;
+    if (backbuffer == NULL) return 0;
+    UINT32 *pixels = backbuffer->memory;
+    if (pixels == NULL) return 0;
+    
+    int clientWidth = backbuffer->bitmapInfo.bmiHeader.biWidth;
+    int clientHeight = -backbuffer->bitmapInfo.bmiHeader.biHeight;
+    
+    if (cx < 0) cx = 0;
+    else if (cx > clientWidth - 1) cx = clientWidth - 1;
+    
+    if (cy < 0) cy = 0;
+    else if (cy > clientHeight - 1) cy = clientHeight - 1;
+
+    float pi2 = 2 * M_PI;
+    // probano je 7 * r i daje najbolje rezultate za iscrtavanje kruznice
+    // sto je veci poluprecnik to korak treba da bude manji
+    float step = pi2 / (7 * r);
+    for (float alpha = 0.0f; alpha < pi2; alpha += step)
+    {
+        int x = (int)(r * cosf(alpha) + 0.5f);
+        int y = (int)(r * sinf(alpha) + 0.5f);
+        pixels[(cx + x) + (cy + y) * clientWidth] = color;
+    }
+
+    return 1;
+}
+
+static int Win32_CircleTrigonometrySimetricAlgorithm(Win32_Backbuffer *backbuffer, int cx, int cy, int r, UINT32 color)
+{
+    if (r <= 0) return 0;
+    if (backbuffer == NULL) return 0;
+    UINT32 *pixels = backbuffer->memory;
+    if (pixels == NULL) return 0;
+
+    int clientWidth = backbuffer->bitmapInfo.bmiHeader.biWidth;
+    int clientHeight = -backbuffer->bitmapInfo.bmiHeader.biHeight;
+
+    if (cx < 0) cx = 0;
+    else if (cx > clientWidth - 1) cx = clientWidth - 1;
+    
+    if (cy < 0) cy = 0;
+    else if (cy > clientHeight - 1) cy = clientHeight - 1;
+
+    float pi2 = 2 * M_PI;
+    float step = pi2 / (7 * r);
+    for (float alpha = 0.0f; alpha < M_PI_4; alpha += step)
+    {
+        int x = (int)(r * cosf(alpha) + 0.5f);
+        int y = (int)(r * sinf(alpha) + 0.5f);
+
+        pixels[(cx + x) + (cy + y) * clientWidth] = color;
+        pixels[(cx + y) + (cy + x) * clientWidth] = color;
+        pixels[(cx - y) + (cy + x) * clientWidth] = color;
+        pixels[(cx - x) + (cy + y) * clientWidth] = color;
+        pixels[(cx - x) + (cy - y) * clientWidth] = color;
+        pixels[(cx - y) + (cy - x) * clientWidth] = color;
+        pixels[(cx + y) + (cy - x) * clientWidth] = color;
+        pixels[(cx + x) + (cy - y) * clientWidth] = color;
+    }
+
+    return 1;
+}
+
+static int Win32_CirclePolynomialAlgorithm(Win32_Backbuffer *backbuffer, int cx, int cy, int r, UINT32 color)
+{
+    if (r <= 0) return 0;
+    if (backbuffer == NULL) return 0;
+    UINT32 *pixels = backbuffer->memory;
+    if (pixels == NULL) return 0;
+
+    int clientWidth = backbuffer->bitmapInfo.bmiHeader.biWidth;
+    int clientHeight = -backbuffer->bitmapInfo.bmiHeader.biHeight;
+
+    if (cx < 0) cx = 0;
+    else if (cx > clientWidth - 1) cx = clientWidth - 1;
+    
+    if (cy < 0) cy = 0;
+    else if (cy > clientHeight - 1) cy = clientHeight - 1;
+
+    // int xEnd = (int)(r / sqrt(2) + 0.5);
+    // for (int x = 0; x <= xEnd; x++)
+    // {
+    //     int y = sqrt(r * r - x * x) + 0.5;
+    //     pixels[(cx + x) + (cy + y) * clientWidth] = color;
+    //     pixels[(cx + y) + (cy + x) * clientWidth] = color;
+    //     pixels[(cx - y) + (cy + x) * clientWidth] = color;
+    //     pixels[(cx - x) + (cy + y) * clientWidth] = color;
+    //     pixels[(cx - x) + (cy - y) * clientWidth] = color;
+    //     pixels[(cx - y) + (cy - x) * clientWidth] = color;
+    //     pixels[(cx + y) + (cy - x) * clientWidth] = color;
+    //     pixels[(cx + x) + (cy - y) * clientWidth] = color;
+    // }
+
+    int x = 0;
+    int y = sqrt(r * r - x * x) + 0.5;
+    while (x <= y)
+    {
+        pixels[(cx + x) + (cy + y) * clientWidth] = color;
+        pixels[(cx + y) + (cy + x) * clientWidth] = color;
+        pixels[(cx - y) + (cy + x) * clientWidth] = color;
+        pixels[(cx - x) + (cy + y) * clientWidth] = color;
+        pixels[(cx - x) + (cy - y) * clientWidth] = color;
+        pixels[(cx - y) + (cy - x) * clientWidth] = color;
+        pixels[(cx + y) + (cy - x) * clientWidth] = color;
+        pixels[(cx + x) + (cy - y) * clientWidth] = color;
+        x++;
+        y = sqrt(r * r - x * x) + 0.5;
+    }
+
+    return 1;
+}
+
 static void Win32_BlitToScreen(HDC deviceContext, int destinationX, int destinationY, int destinationWidth, int destinationHeight, 
     int sourceX, int sourceY, int sourceWidth, int sourceHeight, Win32_Backbuffer *backbuffer)
 {
@@ -513,6 +630,8 @@ LRESULT CALLBACK Win32_MainWindowProcedure(HWND windowHandle, UINT messageCode, 
                 DRAW_LINE(backbuffer, 400, 300, 0, 600, 0x00FFFFFF);
                 // dole desno
                 DRAW_LINE(backbuffer, 400, 300, 800, 600, 0x00FFFFFF);
+
+                DRAW_CIRCLE(backbuffer, 400, 300, 200, 0x00FF6578);
                 
                 Win32_BlitToScreen(deviceContext, 0, 0, clientWidth, clientHeight,
                 0, 0, clientWidth, clientHeight, backbuffer);
