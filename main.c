@@ -9,7 +9,8 @@
 #include <math.h>
 
 #define DRAW_LINE(backbuffer, x0, y0, x1, y1, color) Win32_LineBresenhamsAlgorithm(backbuffer, x0, y0, x1, y1, color)
-#define DRAW_CIRCLE(backbuffer, cx, cy, r, color) Win32_CirclePolynomialAlgorithm(backbuffer, cx, cy, r, color)
+#define DRAW_CIRCLE(backbuffer, cx, cy, r, color) Win32_CircleBresenhamsAlgorithm(backbuffer, cx, cy, r, color)
+#define DRAW_ELLIPSE(backbuffer, cx, cy, a, b, color) Win32_EllipseSecondOrderDifferentialAlgorithm(backbuffer, cx, cy, a, b, color)
 
 void Win32_DebugPrint(const char* fmt, ...)
 {
@@ -269,6 +270,7 @@ static int Win32_LineIncrementalAlgorithm(Win32_Backbuffer *backbuffer, int x0, 
     // koliku razdaljinu prelazimo po x i po y osi
     float dx = x1 - x0;
     float dy = y1 - y0;
+    if (dx == 0 && dy == 0) return 0; 
 
     // fabsf se radi ovde a ne iznad kada se racuna dx i dy da bi
     // mogli da koristimo dy i dx onako kako su izracunati u izrazu za k
@@ -358,7 +360,7 @@ static int Win32_LineBresenhamsAlgorithm(Win32_Backbuffer *backbuffer, int x0, i
         }
 
         int yStep = (y1 > y0) ? 1 : -1;
-        int d = 2*dy - dx;
+        int d = 2 * dy - dx;
         int y = y0;
         for (int x = x0; x <= x1; x++)
         {
@@ -517,6 +519,290 @@ static int Win32_CirclePolynomialAlgorithm(Win32_Backbuffer *backbuffer, int cx,
     return 1;
 }
 
+static int Win32_CircleBresenhamsAlgorithm(Win32_Backbuffer *backbuffer, int cx, int cy, int r, UINT32 color)
+{
+    if (r <= 0) return 0;
+    if (backbuffer == NULL) return 0;
+    UINT32 *pixels = backbuffer->memory;
+    if (pixels == NULL) return 0;
+
+    int clientWidth = backbuffer->bitmapInfo.bmiHeader.biWidth;
+    int clientHeight = -backbuffer->bitmapInfo.bmiHeader.biHeight;
+
+    if (cx < 0) cx = 0;
+    else if (cx > clientWidth - 1) cx = clientWidth - 1;
+    
+    if (cy < 0) cy = 0;
+    else if (cy > clientHeight - 1) cy = clientHeight - 1;
+
+    int x = r, y = 0;
+    int d = 3 - 2 * r;
+    while (x > y)
+    {
+        pixels[(cx + x) + (cy + y) * clientWidth] = color;
+        pixels[(cx + y) + (cy + x) * clientWidth] = color;
+        pixels[(cx - y) + (cy + x) * clientWidth] = color;
+        pixels[(cx - x) + (cy + y) * clientWidth] = color;
+        pixels[(cx - x) + (cy - y) * clientWidth] = color;
+        pixels[(cx - y) + (cy - x) * clientWidth] = color;
+        pixels[(cx + y) + (cy - x) * clientWidth] = color;
+        pixels[(cx + x) + (cy - y) * clientWidth] = color;
+        if (d < 0) d += 4 * y + 6;
+        else
+        {
+            d += 4 * (y - x) + 10;
+            x--;
+        }
+        y++;
+    }
+
+    return 1;
+}
+
+static int Win32_EllipseTrigonometryAlgorithm(Win32_Backbuffer *backbuffer, int cx, int cy, int a, int b, UINT32 color)
+{
+    if (a <= 0 || b <= 0) return 0;
+    if (backbuffer == NULL) return 0;
+    UINT32 *pixels = backbuffer->memory;
+    if (pixels == NULL) return 0;
+
+    int clientWidth = backbuffer->bitmapInfo.bmiHeader.biWidth;
+    int clientHeight = -backbuffer->bitmapInfo.bmiHeader.biHeight;
+
+    if (cx < 0) cx = 0;
+    else if (cx > clientWidth - 1) cx = clientWidth - 1;
+    
+    if (cy < 0) cy = 0;
+    else if (cy > clientHeight - 1) cy = clientHeight - 1;
+
+    float pi2 = M_PI * 2;
+    float step = pi2 / (7 * max(a, b));
+    for (float alpha = 0.0f; alpha <= pi2; alpha += step)
+    {
+        int x = (int)(a * cos(alpha) + 0.5f);
+        int y = (int)(b * sin(alpha) + 0.5f);
+        pixels[(cx + x) + (cy + y) * clientWidth] = color;
+    }
+
+    return 1;
+}
+
+static int Win32_EllipseTrigonometrySimetricAlgorithm(Win32_Backbuffer *backbuffer, int cx, int cy, int a, int b, UINT32 color)
+{
+    if (a <= 0 || b <= 0) return 0;
+    if (backbuffer == NULL) return 0;
+    UINT32 *pixels = backbuffer->memory;
+    if (pixels == NULL) return 0;
+
+    int clientWidth = backbuffer->bitmapInfo.bmiHeader.biWidth;
+    int clientHeight = -backbuffer->bitmapInfo.bmiHeader.biHeight;
+
+    if (cx < 0) cx = 0;
+    else if (cx > clientWidth - 1) cx = clientWidth - 1;
+    
+    if (cy < 0) cy = 0;
+    else if (cy > clientHeight - 1) cy = clientHeight - 1;
+
+    float pi2 = M_PI * 2;
+    float step = pi2 / (7 * max(a, b));
+    for (float alpha = 0.0f; alpha <= M_PI_2; alpha += step)
+    {
+        int x = (int)(a * cos(alpha) + 0.5f);
+        int y = (int)(b * sin(alpha) + 0.5f);
+        pixels[(cx + x) + (cy + y) * clientWidth] = color;
+        pixels[(cx - x) + (cy + y) * clientWidth] = color;
+        pixels[(cx - x) + (cy - y) * clientWidth] = color;
+        pixels[(cx + x) + (cy - y) * clientWidth] = color;
+    }
+
+    return 1;
+}
+
+static int Win32_EllipsePolynomialAlgorithm(Win32_Backbuffer *backbuffer, int cx, int cy, int a, int b, UINT32 color)
+{
+    if (a <= 0 || b <= 0) return 0;
+    if (backbuffer == NULL) return 0;
+    UINT32 *pixels = backbuffer->memory;
+    if (pixels == NULL) return 0;
+
+    int clientWidth = backbuffer->bitmapInfo.bmiHeader.biWidth;
+    int clientHeight = -backbuffer->bitmapInfo.bmiHeader.biHeight;
+
+    if (cx < 0) cx = 0;
+    else if (cx > clientWidth - 1) cx = clientWidth - 1;
+    
+    if (cy < 0) cy = 0;
+    else if (cy > clientHeight - 1) cy = clientHeight - 1;
+
+    float a2 = a * a;
+    float b2 = b * b;
+    // sluzi za odredjivanje tacke u kojoj tangenta elipse ima nagib -1 (45 stepeni)
+    float d = sqrtf(a2 + b2);
+
+    // od vrha do tacke xLimit kriva je polozena pa za 1 piksel po x-osi y se promeni najvise za 1 piksel
+    int xLimit = a2 / d + 0.5f;
+    for (int x = 0; x <= xLimit; x++)
+    {
+        int y = (int)(b * sqrtf(1.0f - (x * (float)x) / a2) + 0.5f);
+        pixels[(cx + x) + (cy + y) * clientWidth] = color;
+        pixels[(cx - x) + (cy + y) * clientWidth] = color;
+        pixels[(cx - x) + (cy - y) * clientWidth] = color;
+        pixels[(cx + x) + (cy - y) * clientWidth] = color;
+    }
+
+    // od tacke xLimit do tacke yLimit (bok elipse) kriva je strma pa bi iteriranje po x-osi ostavilo praznine
+    // zato postoji druga petlja u kojoj iteriramo po y-osi
+    int yLimit = b2 / d + 0.5f;
+    for (int y = 0; y <= yLimit; y++)
+    {
+        int x = (int)(a * sqrtf(1.0f - (y * (float)y) / b2) + 0.5f);
+        pixels[(cx + x) + (cy + y) * clientWidth] = color;
+        pixels[(cx - x) + (cy + y) * clientWidth] = color;
+        pixels[(cx - x) + (cy - y) * clientWidth] = color;
+        pixels[(cx + x) + (cy - y) * clientWidth] = color;
+    }
+
+    return 1;
+}
+
+static int Win32_EllipseBresenhamsAlgorithm(Win32_Backbuffer *backbuffer, int cx, int cy, int a, int b, UINT32 color)
+{
+    if (a <= 0 || b <= 0) return 0;
+    if (backbuffer == NULL) return 0;
+    UINT32 *pixels = backbuffer->memory;
+    if (pixels == NULL) return 0;
+
+    int clientWidth = backbuffer->bitmapInfo.bmiHeader.biWidth;
+    int clientHeight = -backbuffer->bitmapInfo.bmiHeader.biHeight;
+
+    if (cx < 0) cx = 0;
+    else if (cx > clientWidth - 1) cx = clientWidth - 1;
+    
+    if (cy < 0) cy = 0;
+    else if (cy > clientHeight - 1) cy = clientHeight - 1;
+
+    int x = 0, y = b;
+    int a2 = a * a, b2 = b * b;
+    pixels[(cx + x) + (cy + y) * clientWidth] = color;
+    pixels[(cx - x) + (cy + y) * clientWidth] = color;
+    pixels[(cx - x) + (cy - y) * clientWidth] = color;
+    pixels[(cx + x) + (cy - y) * clientWidth] = color;
+    
+    int s = a2 * (1 - 2 * b) + 2 * b2;
+    int t = b2 - 2 * a2 * (2 * b - 1);
+    while (y > 0)
+    {
+        if (s < 0)
+        {
+            s += 2 * b2 * (2 * x + 3);
+            t += 4 * b2 * (x + 1);
+            x++;
+        }
+        else if (t < 0)
+        {
+            s += 2 * b2 * (2 * x + 3) - 4 * a2 * (y - 1);
+            t += 4 * b2 * (x + 1) - 2 * a2 * (2 * y - 3);
+            x++;
+            y--;
+        }
+        else
+        {
+            s -= 4 * a2 * (y - 1);
+            t -= 2 * a2 * (2 * y - 3);
+            y--;
+        }
+
+        pixels[(cx + x) + (cy + y) * clientWidth] = color;
+        pixels[(cx - x) + (cy + y) * clientWidth] = color;
+        pixels[(cx - x) + (cy - y) * clientWidth] = color;
+        pixels[(cx + x) + (cy - y) * clientWidth] = color;
+    }
+
+    return 1;
+}
+
+static int Win32_EllipseFirstOrderDifferentialAlgorithm(Win32_Backbuffer *backbuffer, int cx, int cy, int a, int b, UINT32 color)
+{
+    if (a <= 0 || b <= 0) return 0;
+    if (backbuffer == NULL) return 0;
+    UINT32 *pixels = backbuffer->memory;
+    if (pixels == NULL) return 0;
+
+    int clientWidth = backbuffer->bitmapInfo.bmiHeader.biWidth;
+    int clientHeight = -backbuffer->bitmapInfo.bmiHeader.biHeight;
+
+    if (cx < 0) cx = 0;
+    else if (cx > clientWidth - 1) cx = clientWidth - 1;
+    
+    if (cy < 0) cy = 0;
+    else if (cy > clientHeight - 1) cy = clientHeight - 1;
+
+    // ugao fi raste za 1 stepen po iteraciji -> 90 koraka po kvadrantu
+    float dPhi = M_PI / 180.0f;
+    float ba = dPhi * b / a;
+    float ab = dPhi * a / b;
+
+    float x0 = (float)a, y0 = 0.0f;
+    for (int i = 0; i < 90; i++)
+    {
+        float x1 = x0 - ab * y0;
+        float y1 = y0 + ba * x0;
+        DRAW_LINE(backbuffer, cx + x0, cy + y0, cx + x1, cy + y1, color);
+        DRAW_LINE(backbuffer, cx - x0, cy + y0, cx - x1, cy + y1, color);
+        DRAW_LINE(backbuffer, cx + x0, cy - y0, cx + x1, cy - y1, color);
+        DRAW_LINE(backbuffer, cx - x0, cy - y0, cx - x1, cy - y1, color);
+        
+        x0 = x1;
+        y0 = y1;
+    }
+
+    // DRAW_LINE(backbuffer, cx + x0, cy + y0, cx, cy + b, color);
+    // DRAW_LINE(backbuffer, cx - x0, cy + y0, cx, cy + b, color);
+    // DRAW_LINE(backbuffer, cx + x0, cy - y0, cx, cy - b, color);
+    // DRAW_LINE(backbuffer, cx - x0, cy - y0, cx, cy - b, color);
+
+    return 1;
+}
+
+static int Win32_EllipseSecondOrderDifferentialAlgorithm(Win32_Backbuffer *backbuffer, int cx, int cy, int a, int b, UINT32 color)
+{
+    if (a <= 0 || b <= 0) return 0;
+    if (backbuffer == NULL) return 0;
+    UINT32 *pixels = backbuffer->memory;
+    if (pixels == NULL) return 0;
+
+    int clientWidth = backbuffer->bitmapInfo.bmiHeader.biWidth;
+    int clientHeight = -backbuffer->bitmapInfo.bmiHeader.biHeight;
+
+    if (cx < 0) cx = 0;
+    else if (cx > clientWidth - 1) cx = clientWidth - 1;
+    
+    if (cy < 0) cy = 0;
+    else if (cy > clientHeight - 1) cy = clientHeight - 1;
+
+    float dPhi = M_PI / 180.0f;
+    float x0 = a, y0 = 0.0f;
+    // za prvu vrednost koristimo parametarsku jednacinu elipse
+    float x1 = a * cosf(dPhi);
+    float y1 = b * sinf(dPhi);
+    dPhi = 2 - dPhi * dPhi;
+    for (int i = 0; i < 90; i++)
+    {
+        DRAW_LINE(backbuffer, cx + x0, cy + y0, cx + x1, cy + y1, color);
+        DRAW_LINE(backbuffer, cx - x0, cy + y0, cx - x1, cy + y1, color);
+        DRAW_LINE(backbuffer, cx + x0, cy - y0, cx + x1, cy - y1, color);
+        DRAW_LINE(backbuffer, cx - x0, cy - y0, cx - x1, cy - y1, color);
+        float x2 = dPhi * x1 - x0;
+        float y2 = dPhi * y1 - y0;
+        x0 = x1;
+        y0 = y1;
+        x1 = x2;
+        y1 = y2;
+    }
+
+    return 1;
+}
+
 static void Win32_BlitToScreen(HDC deviceContext, int destinationX, int destinationY, int destinationWidth, int destinationHeight, 
     int sourceX, int sourceY, int sourceWidth, int sourceHeight, Win32_Backbuffer *backbuffer)
 {
@@ -615,23 +901,24 @@ LRESULT CALLBACK Win32_MainWindowProcedure(HWND windowHandle, UINT messageCode, 
             {
                 Win32_ClearBackbuffer(backbuffer, 0x00000000);
                 // levo
-                DRAW_LINE(backbuffer, 400, 300, 800, 300, 0x00FFFFFF);
+                // DRAW_LINE(backbuffer, 400, 300, 800, 300, 0x00FFFFFF);
                 // desno
-                DRAW_LINE(backbuffer, 400, 300, 0, 300, 0x00FFFFFF);
+                // DRAW_LINE(backbuffer, 400, 300, 0, 300, 0x00FFFFFF);
                 // gore
-                DRAW_LINE(backbuffer, 400, 300, 400, 0, 0x00FFFFFF);
+                // DRAW_LINE(backbuffer, 400, 300, 400, 0, 0x00FFFFFF);
                 // dole
-                DRAW_LINE(backbuffer, 400, 300, 400, 600, 0x00FFFFFF);
+                // DRAW_LINE(backbuffer, 400, 300, 400, 600, 0x00FFFFFF);
                 // gore levo
-                DRAW_LINE(backbuffer, 400, 300, 0, 0, 0x00FFFFFF);
+                // DRAW_LINE(backbuffer, 400, 300, 0, 0, 0x00FFFFFF);
                 // gore desno
-                DRAW_LINE(backbuffer, 400, 300, 800, 0, 0x00FFFFFF);
+                // DRAW_LINE(backbuffer, 400, 300, 800, 0, 0x00FFFFFF);
                 // dole levo
-                DRAW_LINE(backbuffer, 400, 300, 0, 600, 0x00FFFFFF);
+                // DRAW_LINE(backbuffer, 400, 300, 0, 600, 0x00FFFFFF);
                 // dole desno
-                DRAW_LINE(backbuffer, 400, 300, 800, 600, 0x00FFFFFF);
+                // DRAW_LINE(backbuffer, 400, 300, 800, 600, 0x00FFFFFF);
 
-                DRAW_CIRCLE(backbuffer, 400, 300, 200, 0x00FF6578);
+                // DRAW_CIRCLE(backbuffer, 400, 300, 200, 0x00FF6578);
+                DRAW_ELLIPSE(backbuffer, 400, 300, 200, 100, 0x00FF6578);
                 
                 Win32_BlitToScreen(deviceContext, 0, 0, clientWidth, clientHeight,
                 0, 0, clientWidth, clientHeight, backbuffer);
