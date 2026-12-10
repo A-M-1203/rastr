@@ -11,6 +11,7 @@
 #define DRAW_LINE(backbuffer, x0, y0, x1, y1, color) Win32_LineBresenhamsAlgorithm(backbuffer, x0, y0, x1, y1, color)
 #define DRAW_CIRCLE(backbuffer, cx, cy, r, color) Win32_CircleBresenhamsAlgorithm(backbuffer, cx, cy, r, color)
 #define DRAW_ELLIPSE(backbuffer, cx, cy, a, b, color) Win32_EllipseSecondOrderDifferentialAlgorithm(backbuffer, cx, cy, a, b, color)
+#define FLOOD_FILL(backbuffer, x, y, oldColor, newColor) Win32_FloodFillIterativeBFS(backbuffer, x, y, oldColor, newColor)
 
 void Win32_DebugPrint(const char* fmt, ...)
 {
@@ -803,6 +804,56 @@ static int Win32_EllipseSecondOrderDifferentialAlgorithm(Win32_Backbuffer *backb
     return 1;
 }
 
+typedef struct
+{
+    int x, y;
+} Win32_PixelPosition;
+
+static int Win32_FloodFillIterativeBFS(Win32_Backbuffer *backbuffer, int x, int y, UINT32 oldColor, UINT32 newColor)
+{
+    if (backbuffer == NULL) return 0;
+    UINT32 *pixels = backbuffer->memory;
+    if (pixels == NULL) return 0;
+
+    int clientWidth = backbuffer->bitmapInfo.bmiHeader.biWidth;
+    int clientHeight = -backbuffer->bitmapInfo.bmiHeader.biHeight;
+
+    if (x < 0 || x > clientWidth - 1) return 0;
+    if (y < 0 || y > clientHeight - 1) return 0;
+    if (oldColor == newColor || pixels[x + y * clientWidth] == newColor) return 0;
+
+    size_t queueCapacity = (size_t)clientWidth * clientHeight;
+    Win32_PixelPosition *queue = VirtualAlloc(0, queueCapacity * sizeof(Win32_PixelPosition), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!queue) return 0;
+
+    size_t head = 0, tail = 0;
+    pixels[x + y * clientWidth] = newColor;
+    queue[tail++] = (Win32_PixelPosition) { .x = x, .y = y };
+
+    const int dx[4] = { 1, -1, 0, 0 };
+    const int dy[4] = { 0, 0, 1, -1 };
+    while (head < tail)
+    {
+        Win32_PixelPosition pixelPosition = queue[head++];
+        for (int i = 0; i < 4; i++)
+        {
+            int newX = pixelPosition.x + dx[i];
+            int newY = pixelPosition.y + dy[i];
+            if (newX < 0 || newX > clientWidth - 1 || newY < 0 || newY > clientHeight - 1
+                || pixels[newX + newY * clientWidth] != oldColor)
+            {
+                continue;
+            }
+
+            pixels[newX + newY * clientWidth] = newColor;
+            queue[tail++] = (Win32_PixelPosition) { .x = newX, .y = newY };
+        }
+    }
+
+    VirtualFree(queue, 0, MEM_RELEASE);
+    return 1;
+}
+
 static void Win32_BlitToScreen(HDC deviceContext, int destinationX, int destinationY, int destinationWidth, int destinationHeight, 
     int sourceX, int sourceY, int sourceWidth, int sourceHeight, Win32_Backbuffer *backbuffer)
 {
@@ -885,7 +936,7 @@ LRESULT CALLBACK Win32_MainWindowProcedure(HWND windowHandle, UINT messageCode, 
             int result = Win32_ResizeBackbuffer(backbuffer, newWidth, newHeight);
             // ako je result = 0 onda backbuffer nije resize-ovan
             if (result == 0) return 0;
-            Win32_ClearBackbuffer(backbuffer, RGB(0, 0, 0));
+            Win32_ClearBackbuffer(backbuffer, 0x00000000);
         }
         
         return 0;
@@ -917,9 +968,10 @@ LRESULT CALLBACK Win32_MainWindowProcedure(HWND windowHandle, UINT messageCode, 
                 // dole desno
                 // DRAW_LINE(backbuffer, 400, 300, 800, 600, 0x00FFFFFF);
 
-                // DRAW_CIRCLE(backbuffer, 400, 300, 200, 0x00FF6578);
-                DRAW_ELLIPSE(backbuffer, 400, 300, 200, 100, 0x00FF6578);
-                
+                DRAW_CIRCLE(backbuffer, 400, 300, 200, 0x00FF6578);
+                // DRAW_ELLIPSE(backbuffer, 400, 300, 200, 100, 0x00FF6578);
+                FLOOD_FILL(backbuffer, 400, 300, 0x00000000, 0x00FF0000);
+
                 Win32_BlitToScreen(deviceContext, 0, 0, clientWidth, clientHeight,
                 0, 0, clientWidth, clientHeight, backbuffer);
             }
