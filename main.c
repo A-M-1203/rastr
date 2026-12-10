@@ -538,7 +538,7 @@ static int Win32_CircleBresenhamsAlgorithm(Win32_Backbuffer *backbuffer, int cx,
 
     int x = r, y = 0;
     int d = 3 - 2 * r;
-    while (x > y)
+    while (x >= y)
     {
         pixels[(cx + x) + (cy + y) * clientWidth] = color;
         pixels[(cx + y) + (cy + x) * clientWidth] = color;
@@ -854,6 +854,27 @@ static int Win32_FloodFillIterativeBFS(Win32_Backbuffer *backbuffer, int x, int 
     return 1;
 }
 
+static int Win32_FloodFillRecursiveCall(Win32_Backbuffer *backbuffer, int x, int y, UINT32 oldColor, UINT32 newColor)
+{
+    if (x < 0 || x > backbuffer->bitmapInfo.bmiHeader.biWidth - 1) return 0;
+    if (y < 0 || y > -backbuffer->bitmapInfo.bmiHeader.biHeight - 1) return 0;
+    if (oldColor == newColor || backbuffer->memory[x + y * backbuffer->bitmapInfo.bmiHeader.biWidth] != oldColor) return 0;
+
+    backbuffer->memory[x + y * backbuffer->bitmapInfo.bmiHeader.biWidth] = newColor;
+    Win32_FloodFillRecursiveCall(backbuffer, x + 1, y, oldColor, newColor);
+    Win32_FloodFillRecursiveCall(backbuffer, x - 1, y, oldColor, newColor);
+    Win32_FloodFillRecursiveCall(backbuffer, x, y + 1, oldColor, newColor);
+    Win32_FloodFillRecursiveCall(backbuffer, x, y - 1, oldColor, newColor);
+    return 1;
+}
+
+static int Win32_FloodFillRecursiveDFS(Win32_Backbuffer *backbuffer, int x, int y, UINT32 oldColor, UINT32 newColor)
+{
+    if (backbuffer == NULL || backbuffer->memory == NULL) return 0;
+    Win32_FloodFillRecursiveCall(backbuffer, x, y, oldColor, newColor);
+    return 1;
+}
+
 static void Win32_BlitToScreen(HDC deviceContext, int destinationX, int destinationY, int destinationWidth, int destinationHeight, 
     int sourceX, int sourceY, int sourceWidth, int sourceHeight, Win32_Backbuffer *backbuffer)
 {
@@ -968,7 +989,7 @@ LRESULT CALLBACK Win32_MainWindowProcedure(HWND windowHandle, UINT messageCode, 
                 // dole desno
                 // DRAW_LINE(backbuffer, 400, 300, 800, 600, 0x00FFFFFF);
 
-                DRAW_CIRCLE(backbuffer, 400, 300, 200, 0x00FF6578);
+                DRAW_CIRCLE(backbuffer, 400, 300, 10, 0x00FF6578);
                 // DRAW_ELLIPSE(backbuffer, 400, 300, 200, 100, 0x00FF6578);
                 FLOOD_FILL(backbuffer, 400, 300, 0x00000000, 0x00FF0000);
 
