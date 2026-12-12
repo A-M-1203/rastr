@@ -875,6 +875,114 @@ static int Win32_FloodFillRecursiveDFS(Win32_Backbuffer *backbuffer, int x, int 
     return 1;
 }
 
+static int Win32_RectangleXY(Win32_Backbuffer *backbuffer, int x0, int y0, int x1, int y1, UINT32 color)
+{
+    if (backbuffer == NULL) return 0;
+    UINT32 *pixels = backbuffer->memory;
+    if (pixels == NULL) return 0;
+
+    x0 = abs(x0);
+    y0 = abs(y0);
+    x1 = abs(x1);
+    y1 = abs(y1);
+
+    if (x0 > x1)
+    {
+        int temp = x0;
+        x0 = x1;
+        x1 = temp;
+    }
+
+    if (y0 > y1)
+    {
+        int temp = y0;
+        y0 = y1;
+        y1 = temp;
+    }
+
+    int clientWidth = backbuffer->bitmapInfo.bmiHeader.biWidth;
+    int clientHeight = -backbuffer->bitmapInfo.bmiHeader.biHeight;
+
+    if (x1 > clientWidth - 1) x1 = clientWidth - 1;
+    if (y1 > clientHeight - 1) y1 = clientHeight - 1;
+
+    // drawing rectangle outline clockwise
+
+    for (int x = x0; x <= x1; x++)
+    {
+        pixels[x + y0 * clientWidth] = color;
+    }
+
+    for (int y = y0; y <= y1; y++)
+    {
+        pixels[x1 + y * clientWidth] = color;
+    }
+
+    for (int x = x1; x >= x0; x--)
+    {
+        pixels[x + y1 * clientWidth] = color;
+    }
+
+    for (int y = y1; y >= y0; y--)
+    {
+        pixels[x0 + y * clientWidth] = color;
+    }
+
+    return 1;
+}
+
+static int Win32_RectangleWH(Win32_Backbuffer *backbuffer, int x0, int y0, int width, int height, UINT32 color)
+{
+    if (backbuffer == NULL) return 0;
+    UINT32 *pixels = backbuffer->memory;
+    if (pixels == NULL) return 0;
+
+    x0 = abs(x0);
+    y0 = abs(y0);
+    width = abs(width);
+    height = abs(height);
+
+    int clientWidth = backbuffer->bitmapInfo.bmiHeader.biWidth;
+    int clientHeight = -backbuffer->bitmapInfo.bmiHeader.biHeight;
+
+    if (x0 > clientWidth - 1) x0 = clientWidth - 1;
+    if (y0 > clientHeight - 1) y0 = clientHeight - 1;
+    
+    int result = x0 + width - clientWidth + 1;
+    if (result > 0) width -= result;
+    
+    result = y0 + height - clientHeight + 1;
+    if (result > 0) height -= result;
+
+    int limitX = x0 + width;
+    for (int x = x0; x <= limitX; x++)
+    {
+        pixels[x + y0 * clientWidth] = color;
+    }
+
+    int limitY = y0 + height;
+    for (int y = y0; y <= limitY; y++)
+    {
+        pixels[limitX + y * clientWidth] = color;
+    }
+
+    for (int x = limitX; x >= x0; x--)
+    {
+        pixels[x + limitY * clientWidth] = color;
+    }
+
+    for (int y = limitY; y >= y0; y--)
+    {
+        pixels[x0 + y * clientWidth] = color;
+    }
+
+    // DRAW_LINE(backbuffer, x, y, width, y, color);
+    // DRAW_LINE(backbuffer, width, y, width, height, color);
+    // DRAW_LINE(backbuffer, width, height, x, height, color);
+    // DRAW_LINE(backbuffer, x, height, x, y, color);
+    return 1;
+}
+
 static void Win32_BlitToScreen(HDC deviceContext, int destinationX, int destinationY, int destinationWidth, int destinationHeight, 
     int sourceX, int sourceY, int sourceWidth, int sourceHeight, Win32_Backbuffer *backbuffer)
 {
@@ -989,9 +1097,10 @@ LRESULT CALLBACK Win32_MainWindowProcedure(HWND windowHandle, UINT messageCode, 
                 // dole desno
                 // DRAW_LINE(backbuffer, 400, 300, 800, 600, 0x00FFFFFF);
 
-                DRAW_CIRCLE(backbuffer, 400, 300, 10, 0x00FF6578);
+                // DRAW_CIRCLE(backbuffer, 400, 300, 10, 0x00FF6578);
                 // DRAW_ELLIPSE(backbuffer, 400, 300, 200, 100, 0x00FF6578);
-                FLOOD_FILL(backbuffer, 400, 300, 0x00000000, 0x00FF0000);
+                Win32_RectangleWH(backbuffer, 100, 100, 200, 300, 0x00FF8765);
+                FLOOD_FILL(backbuffer, 150, 150, 0x00000000, 0x00FF0000);
 
                 Win32_BlitToScreen(deviceContext, 0, 0, clientWidth, clientHeight,
                 0, 0, clientWidth, clientHeight, backbuffer);
