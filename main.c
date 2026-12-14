@@ -9,7 +9,7 @@
 #include <math.h>
 
 #define DRAW_LINE(backbuffer, x0, y0, x1, y1, color) Win32_LineBresenhamsAlgorithm(backbuffer, x0, y0, x1, y1, color)
-#define DRAW_CIRCLE(backbuffer, cx, cy, r, color) Win32_CircleBresenhamsAlgorithm(backbuffer, cx, cy, r, color)
+#define DRAW_CIRCLE(backbuffer, cx, cy, r, borderThickness, borderColor) Win32_CircleBresenhamsAlgorithm(backbuffer, cx, cy, r, borderThickness, borderColor)
 #define DRAW_ELLIPSE(backbuffer, cx, cy, a, b, color) Win32_EllipseSecondOrderDifferentialAlgorithm(backbuffer, cx, cy, a, b, color)
 #define FLOOD_FILL(backbuffer, x, y, oldColor, newColor) Win32_FloodFillIterativeBFS(backbuffer, x, y, oldColor, newColor)
 
@@ -471,7 +471,7 @@ static int Win32_CircleTrigonometrySimetricAlgorithm(Win32_Backbuffer *backbuffe
     return 1;
 }
 
-static int Win32_CirclePolynomialAlgorithm(Win32_Backbuffer *backbuffer, int cx, int cy, int r, UINT32 color)
+static int Win32_CirclePolynomialAlgorithm(Win32_Backbuffer *backbuffer, int cx, int cy, int r, int borderThickness, UINT32 color)
 {
     if (r <= 0) return 0;
     if (backbuffer == NULL) return 0;
@@ -486,6 +486,8 @@ static int Win32_CirclePolynomialAlgorithm(Win32_Backbuffer *backbuffer, int cx,
     
     if (cy < 0) cy = 0;
     else if (cy > clientHeight - 1) cy = clientHeight - 1;
+
+    if (borderThickness <= 0) borderThickness = 1;
 
     // int xEnd = (int)(r / sqrt(2) + 0.5);
     // for (int x = 0; x <= xEnd; x++)
@@ -501,26 +503,30 @@ static int Win32_CirclePolynomialAlgorithm(Win32_Backbuffer *backbuffer, int cx,
     //     pixels[(cx + x) + (cy - y) * clientWidth] = color;
     // }
 
-    int x = 0;
-    int y = sqrt(r * r - x * x) + 0.5;
-    while (x <= y)
-    {
-        pixels[(cx + x) + (cy + y) * clientWidth] = color;
-        pixels[(cx + y) + (cy + x) * clientWidth] = color;
-        pixels[(cx - y) + (cy + x) * clientWidth] = color;
-        pixels[(cx - x) + (cy + y) * clientWidth] = color;
-        pixels[(cx - x) + (cy - y) * clientWidth] = color;
-        pixels[(cx - y) + (cy - x) * clientWidth] = color;
-        pixels[(cx + y) + (cy - x) * clientWidth] = color;
-        pixels[(cx + x) + (cy - y) * clientWidth] = color;
-        x++;
-        y = sqrt(r * r - x * x) + 0.5;
-    }
+    // for (int i = 0; i < borderThickness; i++)
+    // {
+        int x = 0;
+        int y = sqrtf(r * r - x * x) + 0.5f;
+        while (x <= y)
+        {
+            pixels[(cx + x) + (cy + y) * clientWidth] = color;
+            pixels[(cx + y) + (cy + x) * clientWidth] = color;
+            pixels[(cx - y) + (cy + x) * clientWidth] = color;
+            pixels[(cx - x) + (cy + y) * clientWidth] = color;
+            pixels[(cx - x) + (cy - y) * clientWidth] = color;
+            pixels[(cx - y) + (cy - x) * clientWidth] = color;
+            pixels[(cx + y) + (cy - x) * clientWidth] = color;
+            pixels[(cx + x) + (cy - y) * clientWidth] = color;
+            x++;
+            y = sqrtf(r * r - x * x) + 0.5f;
+        }
+        // r--;
+    // }
 
     return 1;
 }
 
-static int Win32_CircleBresenhamsAlgorithm(Win32_Backbuffer *backbuffer, int cx, int cy, int r, UINT32 color)
+static int Win32_CircleBresenhamsAlgorithm(Win32_Backbuffer *backbuffer, int cx, int cy, int r, int borderThickness, UINT32 borderColor)
 {
     if (r <= 0) return 0;
     if (backbuffer == NULL) return 0;
@@ -536,26 +542,49 @@ static int Win32_CircleBresenhamsAlgorithm(Win32_Backbuffer *backbuffer, int cx,
     if (cy < 0) cy = 0;
     else if (cy > clientHeight - 1) cy = clientHeight - 1;
 
-    int x = r, y = 0;
-    int d = 3 - 2 * r;
-    while (x >= y)
+    if (borderThickness <= 0) borderThickness = 1;
+    if (borderThickness > r) borderThickness = r;
+
+    for (int i = 0; i < borderThickness; i++)
     {
-        pixels[(cx + x) + (cy + y) * clientWidth] = color;
-        pixels[(cx + y) + (cy + x) * clientWidth] = color;
-        pixels[(cx - y) + (cy + x) * clientWidth] = color;
-        pixels[(cx - x) + (cy + y) * clientWidth] = color;
-        pixels[(cx - x) + (cy - y) * clientWidth] = color;
-        pixels[(cx - y) + (cy - x) * clientWidth] = color;
-        pixels[(cx + y) + (cy - x) * clientWidth] = color;
-        pixels[(cx + x) + (cy - y) * clientWidth] = color;
-        if (d < 0) d += 4 * y + 6;
-        else
+        int x = r, y = 0;
+        int d = 3 - 2 * r;
+        while (x >= y)
         {
-            d += 4 * (y - x) + 10;
-            x--;
+            pixels[(cx + x) + (cy + y) * clientWidth] = borderColor;
+            pixels[(cx + y) + (cy + x) * clientWidth] = borderColor;
+            pixels[(cx - y) + (cy + x) * clientWidth] = borderColor;
+            pixels[(cx - x) + (cy + y) * clientWidth] = borderColor;
+            pixels[(cx - x) + (cy - y) * clientWidth] = borderColor;
+            pixels[(cx - y) + (cy - x) * clientWidth] = borderColor;
+            pixels[(cx + y) + (cy - x) * clientWidth] = borderColor;
+            pixels[(cx + x) + (cy - y) * clientWidth] = borderColor;
+
+            if (i < borderThickness - 1)
+            {
+                int xOffset = x - 1;
+                pixels[(cx + xOffset) + (cy + y) * clientWidth] = borderColor;
+                pixels[(cx + y) + (cy + xOffset) * clientWidth] = borderColor;
+                pixels[(cx - y) + (cy + xOffset) * clientWidth] = borderColor;
+                pixels[(cx - xOffset) + (cy + y) * clientWidth] = borderColor;
+                pixels[(cx - xOffset) + (cy - y) * clientWidth] = borderColor;
+                pixels[(cx - y) + (cy - xOffset) * clientWidth] = borderColor;
+                pixels[(cx + y) + (cy - xOffset) * clientWidth] = borderColor;
+                pixels[(cx + xOffset) + (cy - y) * clientWidth] = borderColor;
+            }
+
+            if (d < 0) d += 4 * y + 6;
+            else
+            {
+                d += 4 * (y - x) + 10;
+                x--;
+            }
+            y++;
         }
-        y++;
+        r--;
     }
+
+    if (r == 0) pixels[cx + cy * clientWidth] = borderColor;
 
     return 1;
 }
@@ -1237,11 +1266,11 @@ LRESULT CALLBACK Win32_MainWindowProcedure(HWND windowHandle, UINT messageCode, 
                 // dole desno
                 // DRAW_LINE(backbuffer, 400, 300, 800, 600, 0x00FFFFFF);
 
-                // DRAW_CIRCLE(backbuffer, 400, 300, 10, 0x00FF6578);
+                DRAW_CIRCLE(backbuffer, 400, 300, 100, 10, 0x00FF6578);
                 // DRAW_ELLIPSE(backbuffer, 400, 300, 200, 100, 0x00FF6578);
                 // Win32_RectangleWH(backbuffer, 100, 100, 300, 300, 20, 0x00888765);
                 // FLOOD_FILL(backbuffer, 150, 150, 0x00000000, 0x00FF0000);
-                Win32_FillRectangleWH(backbuffer, 100, 100, 200, 200, 30, 0x00878787, 0x00FF0000);
+                // Win32_FillRectangleWH(backbuffer, 100, 100, 200, 200, 30, 0x00878787, 0x00FF0000);
 
                 Win32_BlitToScreen(deviceContext, 0, 0, clientWidth, clientHeight,
                 0, 0, clientWidth, clientHeight, backbuffer);
